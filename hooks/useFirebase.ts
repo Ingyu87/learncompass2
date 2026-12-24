@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import type { Timestamp } from "firebase/firestore";
 
 export interface Conversation {
@@ -65,6 +65,12 @@ async function api(body: Record<string, unknown>, withTeacher = false) {
     const token = getTeacherToken();
     if (token) headers.Authorization = `Bearer ${token}`;
   }
+  if (["createStudent","getMine","updateStudent"].includes(String(body.action))) {
+    const key = "compass-check";
+    const check = sessionStorage.getItem(key) || crypto.randomUUID();
+    sessionStorage.setItem(key, check);
+    body={...body, check};
+  }
   const res = await fetch("/api/conversations", {
     method: "POST",
     headers,
@@ -92,10 +98,13 @@ export function useFirebase(opts: Options = {}) {
   const studentName = opts.studentName || "";
   const teacher = !!opts.teacher;
 
+  const ticket=useRef(0);
   const load = useCallback(async () => {
+    const current=++ticket.current;
     try {
-      if (getTeacherToken()) {
+      if (teacher && getTeacherToken()) {
         const data = await api({ action: "teacherList" }, true);
+        if(current!==ticket.current)return;
         setConversations((data.conversations || []) as Conversation[]);
         return;
       }
@@ -105,6 +114,7 @@ export function useFirebase(opts: Options = {}) {
         const data = await api({ action: "getMine", student_name: studentName });
         mine = (data.conversations || []) as Conversation[];
       }
+      if(current!==ticket.current)return;
       setConversations([...(pub.conversations || []), ...mine] as Conversation[]);
     } catch (error) {
       console.error("대화 불러오기 실패:", error);
@@ -118,6 +128,7 @@ export function useFirebase(opts: Options = {}) {
       setLoading(false);
       return;
     }
+    setConversations(previous => previous.filter(c=>c.type==="knowledge" && c.selected));
     load();
     const timer = setInterval(load, 8000);
     return () => clearInterval(timer);
@@ -125,7 +136,7 @@ export function useFirebase(opts: Options = {}) {
 
   const addConversation = async (conversation: Omit<Conversation, "id">) => {
     try {
-      if (getTeacherToken()) {
+      if (teacher && getTeacherToken()) {
         await api({ action: "teacherCreate", data: conversation }, true);
       } else {
         await api({ action: "createStudent", ...conversation });
@@ -139,7 +150,7 @@ export function useFirebase(opts: Options = {}) {
 
   const updateConversation = async (id: string, updates: Partial<Conversation>) => {
     try {
-      if (getTeacherToken()) {
+      if (teacher && getTeacherToken()) {
         await api({ action: "teacherUpdate", id, updates }, true);
       } else {
         await api({

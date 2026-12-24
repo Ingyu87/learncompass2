@@ -9,7 +9,7 @@ import {
 } from "@/lib/curriculum";
 
 export default function KnowledgeManagement({ conversations }: { conversations: any[] }) {
-  const { addConversation, deleteConversation, updateConversation } = useFirebase();
+  const { addConversation, deleteConversation, updateConversation } = useFirebase({teacher:true});
   const [isUploading, setIsUploading] = useState(false);
   const [formData, setFormData] = useState({
     title: "",
@@ -70,7 +70,7 @@ export default function KnowledgeManagement({ conversations }: { conversations: 
     loadFilteredStandards();
   }, [formData.grade, formData.subject, selectedArea]);
 
-  const handleUpload = async () => {
+  const handleUpload = async (useAI=false) => {
     if (!formData.title || !formData.grade || !formData.subject) {
       alert("자료 제목, 학년, 과목을 모두 입력해주세요.");
       return;
@@ -86,8 +86,9 @@ export default function KnowledgeManagement({ conversations }: { conversations: 
     try {
       const content = formData.content;
 
-      // AI로 성취기준 분석 및 루브릭 생성
-      alert("지식 내용을 분석하여 성취기준과 평가 루브릭을 생성 중입니다...");
+      let analysisData:any={area:selectedArea||"",achievement_standard:"",achievement_standard_text:"",rubric:null};
+      if(useAI){
+      if(!confirm("학급과 학생을 알 수 있는 내용은 지워 주세요. 학습 내용과 학년, 교과를 OpenAI에 보낼까요?"))return;
       const analysisResponse = await fetch("/api/analyze-knowledge", {
         method: "POST",
         headers: {
@@ -105,7 +106,8 @@ export default function KnowledgeManagement({ conversations }: { conversations: 
         throw new Error(errorData.error || "성취기준 분석에 실패했습니다.");
       }
 
-      const analysisData = await analysisResponse.json();
+      analysisData = await analysisResponse.json();
+      }
 
       const knowledgeData = {
         type: "knowledge",
@@ -113,7 +115,7 @@ export default function KnowledgeManagement({ conversations }: { conversations: 
         knowledge_content: content,
         content_type: "text",
         upload_date: new Date().toISOString(),
-        learning_objective: analysisData.achievement_standard_text,
+        learning_objective: analysisData.achievement_standard_text || formData.learningObjective || formData.title,
         grade: formData.grade,
         subject: formData.subject, // 교사가 선택한 교과명 사용
         area: analysisData.area,
@@ -128,10 +130,10 @@ export default function KnowledgeManagement({ conversations }: { conversations: 
       // Reset form
       setFormData({ title: "", grade: "", subject: "", learningObjective: "", content: "" });
       setSelectedArea("");
-      alert("지식 자료가 성공적으로 업로드되었습니다!\n성취기준과 평가 루브릭이 자동으로 생성되었습니다.");
+      alert(useAI?"자료를 저장했습니다. 성취기준과 평가 기준을 확인해 주세요.":"학습 자료를 저장했습니다.");
     } catch (error: any) {
       console.error("업로드 오류:", error);
-      alert(`지식 자료 업로드에 실패했습니다: ${error.message}`);
+      alert(useAI?"분석하지 못했습니다. 내용을 확인한 다음 ‘자료만 저장’을 눌러 주세요.":"자료를 저장하지 못했습니다. 입력한 내용은 그대로 남아 있습니다.");
     } finally {
       setIsUploading(false);
     }
@@ -267,7 +269,7 @@ export default function KnowledgeManagement({ conversations }: { conversations: 
           </div>
           <div className="bg-blue-50 border border-blue-200 rounded-lg p-2 sm:p-3">
             <p className="text-xs sm:text-sm text-blue-800">
-              <strong>💡 안내:</strong> 학습 내용을 입력하면 AI가 선택한 교과에 맞는 성취기준을 찾고 평가 루브릭을 생성합니다.
+              자료만 저장할 수 있습니다. AI를 사용하면 성취기준과 평가 기준을 제안합니다.
             </p>
           </div>
           <div>
@@ -289,12 +291,16 @@ export default function KnowledgeManagement({ conversations }: { conversations: 
             />
           </div>
 
+          <label className="block font-medium text-sm">학습 목표
+            <input type="text" className="w-full mt-2 border p-2 rounded-lg" placeholder="생략하면 자료 제목을 사용합니다." value={formData.learningObjective} onChange={e=>setFormData({...formData,learningObjective:e.target.value})}/>
+          </label>
+          <button onClick={()=>handleUpload()} disabled={isUploading} className="w-full bg-teal-800 text-white p-3 rounded-lg font-bold">자료만 저장</button>
           <button
-            onClick={handleUpload}
+            onClick={()=>handleUpload(true)}
             disabled={isUploading}
             className="w-full px-4 py-2 sm:py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-sm sm:text-base"
           >
-            {isUploading ? "업로드 중..." : "지식 자료 저장"}
+            {isUploading ? "저장 중…" : "AI로 분석한 뒤 저장"}
           </button>
         </div>
       </div>

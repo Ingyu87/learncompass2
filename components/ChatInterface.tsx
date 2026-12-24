@@ -48,7 +48,8 @@ export default function ChatInterface({
     learningConfig.learningObjective;
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    const chat = messagesEndRef.current?.closest("#chat-messages");
+    if (chat) chat.scrollTop = chat.scrollHeight;
   }, [messages]);
 
   // 승인된 대화 확인 및 응답 표시

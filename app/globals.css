@@ -111,3 +111,28 @@ body {
 }
 
 
+
+
+.classroom-footer{width:100%;padding:12px 10px;display:flex;justify-content:center;flex-wrap:wrap;align-items:center;gap:6px 18px;color:#46576d;background:#fffffff2;text-align:center;font:normal 12px/1.55 'Noto Sans KR',sans-serif;z-index:4}
+.classroom-footer nav{display:flex;gap:14px;justify-content:center;flex-wrap:wrap}
+.classroom-footer nav a{font-weight:600;color:#254c5e;text-decoration:underline;text-underline-offset:3px}
+:focus-visible{outline:3px solid #e98a2a;outline-offset:3px}
+h1,h2,h3,button,p,label{word-break:keep-all;overflow-wrap:anywhere}
+input,textarea,button,select{max-width:100%}button{touch-action:manipulation}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+.chapter-art{display:block;width:min(240px,60%);height:auto;margin:0 auto 18px}
+
+body{font-family:'Noto Sans KR',sans-serif; background:#f2f6f5!important}
+body>.min-h-full{min-height:calc(100dvh - 54px)}
+.gradient-bg{background:linear-gradient(110deg,#0c3e50,#125c68)}
+.card-shadow{box-shadow:0 5px 25px #193f510c;border:1px solid #dbe6e5}
+header .safety-indicator{animation:none}
+main input,main textarea{background:#f8fbfa;border:1px solid #c3d7d5;line-height:1.7}
+main textarea{min-height:7rem}
+#chat-messages{background:linear-gradient(#f8fbfb,#f4f9f8)}
+main .text-blue-600{color:#096659}
+main .border-blue-500{border-color:#136e62}
+main .bg-blue-500,main .bg-blue-600{background:#126b5e}
+@media(max-width:600px){body header>div{display:flex!important;flex-direction:row!important;align-items:center!important}#chat-messages{min-height:95px}body main .card-shadow{margin-bottom:0}main .card-shadow:has(#chat-messages){height:clamp(250px,43dvh,380px)}main .grid-cols-1{gap:12px}main .min-h-full{min-height:0}}
+
+@media(max-width:1023px){.lesson-facts{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;padding:12px}.lesson-facts>div{margin:0!important}.lesson-facts>div:first-child,.lesson-facts>div:last-child{grid-column:1/-1}.lesson-facts>div:not(:last-child){display:flex;gap:8px;align-items:center}.lesson-facts>div p{margin:0}}

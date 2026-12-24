@@ -66,6 +66,7 @@ function clip(s: unknown, max: number) {
 
 function serialize(id: string, data: FirebaseFirestore.DocumentData) {
   const out: Record<string, unknown> = { id, ...data };
+  delete out.tab_digest;
   for (const key of Object.keys(out)) {
     const v = out[key];
     if (v && typeof v === "object" && typeof (v as { toDate?: () => Date }).toDate === "function") {
@@ -92,6 +93,14 @@ async function checkTeacherLock(db: FirebaseFirestore.Firestore) {
   return { lockRef, lock, now, lockedUntil };
 }
 
+function checkDigest(body: any, num: string) {
+  const check=String(body.check||"");
+  if(!/^[0-9a-f-]{36}$/i.test(check) || !/^[1-9]\d{0,2}$/.test(num)) {
+    throw new HttpError(400,"학생 번호를 다시 확인해 주세요.");
+  }
+  return crypto.createHash("sha256").update(check+"|"+num).digest("hex");
+}
+
 const actions: Record<string, (db: FirebaseFirestore.Firestore, body: any, req: NextRequest) => Promise<unknown>> = {
   async listPublic(db) {
     const snap = await db.collection("conversations").where("type", "==", "knowledge").limit(100).get();
@@ -101,7 +110,8 @@ const actions: Record<string, (db: FirebaseFirestore.Firestore, body: any, req: 
   async getMine(db, body) {
     const studentName = clip(body.student_name ?? body.studentName, 50);
     if (!studentName) throw new HttpError(400, "학생 번호를 입력해주세요.");
-    const snap = await db.collection("conversations").where("student_name", "==", studentName).limit(200).get();
+    const digest=checkDigest(body,studentName);
+    const snap = await db.collection("conversations").where("tab_digest", "==", digest).limit(200).get();
     const conversations = snap.docs
       .map((d) => serialize(d.id, d.data()))
       .filter((c) => c.type !== "knowledge");
@@ -115,6 +125,7 @@ const actions: Record<string, (db: FirebaseFirestore.Firestore, body: any, req: 
     const doc: Record<string, unknown> = {
       type,
       student_name,
+      tab_digest:checkDigest(body,student_name),
       grade: clip(body.grade, 40),
       subject: clip(body.subject, 40),
       learning_objective: clip(body.learning_objective, 500),
@@ -145,7 +156,7 @@ const actions: Record<string, (db: FirebaseFirestore.Firestore, body: any, req: 
     const ref = db.collection("conversations").doc(id);
     const snap = await ref.get();
     if (!snap.exists) throw new HttpError(404, "문서를 찾을 수 없습니다.");
-    if (String(snap.get("student_name") || "") !== student_name) {
+    if (String(snap.get("student_name") || "") !== student_name || snap.get("tab_digest")!==checkDigest(body,student_name)) {
       throw new HttpError(403, "내 글만 수정할 수 있습니다.");
     }
     const allowed: Record<string, unknown> = {};

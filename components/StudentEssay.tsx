@@ -31,7 +31,6 @@ export default function StudentEssay({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const mindmapRef = useRef<HTMLDivElement>(null);
   const lastPasteTime = useRef<number>(0);
-  const lastKeyTime = useRef<number>(0);
 
   const matchesSelectedKnowledge = useCallback(
     (c: any) => {
@@ -58,8 +57,16 @@ export default function StudentEssay({
     [selectedKnowledgeId, selectedKnowledgeTitle]
   );
 
+  const dirty=useRef(false);
+  const activeDraft=useRef("");
   // 기존 제출한 글 확인 (지식별로 구분)
   useEffect(() => {
+    const identity=JSON.stringify([studentNumber,selectedKnowledgeId,selectedKnowledgeTitle]);
+    if (identity !== activeDraft.current) {
+      activeDraft.current=identity;
+      dirty.current=false;
+    }
+    if (dirty.current) return;
     if (!studentNumber) {
       setEssay("");
       setMindmapData(null);
@@ -168,42 +175,11 @@ export default function StudentEssay({
       }
     };
 
-    // 입력 속도 체크 및 붙여넣기 감지
-    let lastLength = essay.length;
-    const handleInput = (e: Event) => {
-      const target = e.target as HTMLTextAreaElement;
-      const now = Date.now();
-      const timeDiff = now - lastKeyTime.current;
-      const lengthDiff = target.value.length - lastLength;
-      lastKeyTime.current = now;
-
-      // 100ms 이내에 5자 이상 입력되면 붙여넣기로 간주하고 롤백
-      if (timeDiff < 100 && lengthDiff > 5) {
-        // React state를 사용하여 롤백
-        setTimeout(() => {
-          setEssay(essay); // 이전 값으로 롤백
-          if (textareaRef.current) {
-            textareaRef.current.value = essay;
-          }
-        }, 0);
-        const newLog = {
-          type: "copy_paste",
-          timestamp: new Date(),
-          detected_text: "빠른 입력 감지 - 붙여넣기 차단",
-        };
-        setViolationLogs((prev) => [...prev, newLog]);
-        alert("붙여넣기가 감지되어 차단되었습니다. 직접 작성해주세요.");
-        return false;
-      }
-      lastLength = target.value.length;
-    };
-
     // 이벤트 리스너 등록
     textarea.addEventListener("paste", handlePaste, true);
     textarea.addEventListener("copy", handleCopy, true);
     textarea.addEventListener("cut", handleCut, true);
     textarea.addEventListener("keydown", handleKeyDown, true);
-    textarea.addEventListener("input", handleInput, true);
     textarea.addEventListener("contextmenu", handleContextMenu, true);
 
     // 전역 이벤트도 차단 (더 강력한 방지)
@@ -222,7 +198,6 @@ export default function StudentEssay({
       textarea.removeEventListener("copy", handleCopy, true);
       textarea.removeEventListener("cut", handleCut, true);
       textarea.removeEventListener("keydown", handleKeyDown, true);
-      textarea.removeEventListener("input", handleInput, true);
       textarea.removeEventListener("contextmenu", handleContextMenu, true);
       document.removeEventListener("paste", handleGlobalPaste, true);
     };
@@ -258,6 +233,7 @@ export default function StudentEssay({
 
   const handleEssayChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const newText = e.target.value;
+    dirty.current=true;
     setEssay(newText);
     
     // 비속어 감지
@@ -301,7 +277,7 @@ export default function StudentEssay({
     }
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (useAI=true) => {
     if (!essay.trim()) {
       alert("글을 작성해주세요.");
       return;
@@ -312,10 +288,13 @@ export default function StudentEssay({
       return;
     }
 
+    if(useAI && !confirm("정리한 글과 학습 목표를 OpenAI에 보내 마인드맵을 만들까요? 이름과 연락처는 먼저 지워 주세요."))return;
     setIsSubmitting(true);
 
     try {
       // AI 마인드맵 생성
+      let data:{mindmap:any}={mindmap:null};
+      if(useAI)try{
       const response = await fetch("/api/generate-mindmap", {
         method: "POST",
         headers: {
@@ -333,7 +312,10 @@ export default function StudentEssay({
         throw new Error("마인드맵 생성에 실패했습니다.");
       }
 
-      const data = await response.json();
+      data=await response.json();
+      }catch {
+        if(!confirm("마인드맵을 만들지 못했어요. 쓴 글만 선생님께 제출할까요?"))return;
+      }
       setMindmapData(data.mindmap);
 
       // Firebase에 저장
@@ -403,6 +385,9 @@ export default function StudentEssay({
       
       <div className="space-y-3 sm:space-y-4">
         <div>
+          <button type="button" className="float-right py-2 px-3 rounded-lg bg-teal-50 text-teal-800 font-semibold" onClick={()=>{
+            const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([essay],{type:"text/plain;charset=utf-8"}));a.download="배운 내용.txt";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+          }}>내 글 저장</button>
           <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-2">
             챗봇과의 대화를 바탕으로 배운 내용을 글로 작성해주세요
           </label>
@@ -452,12 +437,13 @@ export default function StudentEssay({
           </div>
         </div>
 
+        <button onClick={()=>handleSubmit(false)} disabled={isSubmitting || essay.trim().length < 50} className="w-full bg-teal-800 text-white p-3 rounded-lg mb-2 disabled:bg-gray-300">글만 제출하기</button>
         <button
-          onClick={handleSubmit}
+          onClick={()=>handleSubmit(true)}
           disabled={isSubmitting || essay.trim().length < 50}
           className="w-full px-4 py-2 sm:py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-sm sm:text-base"
         >
-          {isSubmitting ? "제출 중..." : "제출하기"}
+          {isSubmitting ? "제출 중..." : "AI 마인드맵과 함께 제출하기"}
         </button>
 
         {mindmapData && (

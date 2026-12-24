@@ -1,8 +1,10 @@
+import { permit } from "@/lib/openai";
 import { NextRequest, NextResponse } from "next/server";
-import { generateAIResponse } from "@/lib/gemini";
+import { generateAIResponse } from "@/lib/assistant";
 
 export async function POST(request: NextRequest) {
   try {
+    if(!permit(Object.fromEntries(request.headers.entries())))return NextResponse.json({error:'잠시 후에 다시 시도해 주세요.'},{status:429});
     const body = await request.json();
     const { question, subject, grade, learningObjective, knowledgeContent } = body;
 
@@ -23,12 +25,7 @@ export async function POST(request: NextRequest) {
     );
 
     return NextResponse.json({ response });
-  } catch (error: any) {
-    console.error("Gemini API 오류:", error);
-    return NextResponse.json(
-      { error: error.message || "AI 응답 생성 중 오류가 발생했습니다." },
-      { status: 500 }
-    );
+  } catch(error:any) {
+    return NextResponse.json({error:error.message==="private"?"이름이나 연락처를 지워 주세요.":"지금은 AI 답변을 받을 수 없습니다. 잠시 후 다시 시도해 주세요."},{status:503});
   }
 }
-

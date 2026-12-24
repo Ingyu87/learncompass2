@@ -49,7 +49,7 @@ export default function TeacherDashboard({
       
       // 승인 시 AI 응답 생성
       try {
-        const response = await fetch("/api/gemini", {
+        const response = await fetch("/api/assistant", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",

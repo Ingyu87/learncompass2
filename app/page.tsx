@@ -18,12 +18,12 @@ export default function Home() {
               </div>
               <div>
                 <h1 className="text-lg sm:text-2xl font-bold leading-tight">배움나침반</h1>
-                <p className="text-blue-100 text-xs sm:text-sm hidden sm:block">안전하고 즐거운 AI 학습을 시작해보세요!</p>
+                <p className="text-blue-100 text-xs sm:text-sm hidden sm:block">수업 자료를 읽고 궁금한 점을 물어보세요.</p>
               </div>
             </div>
             <div className="flex items-center space-x-2 ml-12 sm:ml-0">
               <div className="safety-indicator bg-green-400 w-2 h-2 sm:w-3 sm:h-3 rounded-full"></div>
-              <span className="text-xs sm:text-sm">안전 모드</span>
+              <span className="text-xs sm:text-sm">선생님과 함께</span>
             </div>
           </div>
         </div>
