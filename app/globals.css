@@ -136,3 +136,28 @@ main .bg-blue-500,main .bg-blue-600{background:#126b5e}
 @media(max-width:600px){body header>div{display:flex!important;flex-direction:row!important;align-items:center!important}#chat-messages{min-height:95px}body main .card-shadow{margin-bottom:0}main .card-shadow:has(#chat-messages){height:clamp(250px,43dvh,380px)}main .grid-cols-1{gap:12px}main .min-h-full{min-height:0}}
 
 @media(max-width:1023px){.lesson-facts{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;padding:12px}.lesson-facts>div{margin:0!important}.lesson-facts>div:first-child,.lesson-facts>div:last-child{grid-column:1/-1}.lesson-facts>div:not(:last-child){display:flex;gap:8px;align-items:center}.lesson-facts>div p{margin:0}}
+
+/* Full-width classroom */
+body>div>header>.max-w-7xl,body main.max-w-7xl,header>.max-w-7xl{max-width:none;width:100%;padding-inline:clamp(8px,1.1vw,20px)}
+header.gradient-bg{background:linear-gradient(105deg,#113753,#0f555b 70%,#177462)}
+header.gradient-bg>div{padding-block:15px}
+header.gradient-bg h1{font-size:clamp(22px,1.85vw,43px);letter-spacing:-.045em}
+body main.max-w-7xl{padding-block:12px}
+main .card-shadow{box-shadow:0 3px 0 #d9e5e3;border-radius:16px;min-width:0}
+main .card-shadow h2{color:#103f50;letter-spacing:-.025em}
+main input,main textarea{font-size:clamp(16px,1.06vw,22px)!important}
+main #chat-messages{background:#f3f8fa;border-radius:12px}
+main .lesson-facts{background:#edf6fb;border-color:#c7dde8}
+@media(min-width:1024px){
+main .grid-cols-1.lg\:grid-cols-3{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1.1fr);gap:clamp(11px,1vw,18px);align-items:stretch}
+main .grid-cols-1.lg\:grid-cols-3>.lg\:col-span-2{display:contents}
+main .grid-cols-1.lg\:grid-cols-3>.lg\:col-span-2>.card-shadow{order:2;margin:0}
+main .grid-cols-1.lg\:grid-cols-3>.lg\:col-span-1>.card-shadow{height:100%;margin:0}
+main .card-shadow{padding:clamp(14px,1.3vw,28px)}
+main .card-shadow:has(#chat-messages){height:auto;min-height:clamp(420px,64dvh,850px)}
+main .card-shadow:has(#chat-messages) #chat-messages{min-height:190px}
+main .card-shadow h2{font-size:clamp(20px,1.4vw,28px)}
+main .card-shadow :is(.text-xs,.text-sm){font-size:clamp(14px,.98vw,19px);line-height:1.55}
+main .card-shadow textarea[rows="8"]{min-height:29dvh}
+}
+@media(max-width:620px){body main.max-w-7xl{padding-block:6px}header.gradient-bg>div{padding:10px}main .card-shadow{padding:13px}}
