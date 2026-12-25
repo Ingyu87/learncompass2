@@ -3,7 +3,7 @@ import admin from 'firebase-admin'
 import {dbTotals} from '@/lib/db-budget'
 export const runtime='nodejs'
 export const dynamic='force-dynamic'
-const charge:Record<string,number>={short:60,long:180,image:600,tooLarge:6001}
+const charge:Record<string,number>={short:60,long:180,image:600,document:1500,research:480,tooLarge:6001}
 const ceiling=6000,imageLimit=3600
 const dayAt=(ms:number)=>new Date(ms+32400000).toISOString().slice(0,10)
 const reply=(status:number,body:object)=>Response.json(body,{status,headers:{'Cache-Control':'private,no-store'}})
@@ -15,9 +15,9 @@ function clean():Policy{return {paused:false,imagesPaused:false,classOnly:false,
 function pack(p:Policy){return JSON.stringify([p.paused,p.imagesPaused,p.classOnly,p.images,
  Object.entries(p.closed).sort(),Object.entries(p.usage).sort(),...(p.halted?[p.halted.slice().sort()]:[])])}
 const messages=[
- /^v3\|(short|long|image)\|\d{13}\|[0-9a-f]{32}\|(-|cl1\.[a-f0-9]{24}\.[a-f0-9]{24}\.\d{13}\.\d{13}\.[a-f0-9]{64})\|(classroom|reading|world|learn|quest|compare|data|korean|form)\|(s|t)$/,
+ /^v3\|(short|long|image|document|research)\|\d{13}\|[0-9a-f]{32}\|(-|cl1\.[a-f0-9]{24}\.[a-f0-9]{24}\.\d{13}\.\d{13}\.[a-f0-9]{64})\|(classroom|reading|world|learn|quest|compare|data|korean|form|results|neis|planner|evaluation|hitl|detective|mathrpg|typing|story|twenty|jobs)\|(s|t)$/,
  /^v1\|(short|long|image|probe|init|tooLarge)\|\d{13}\|[0-9a-f]{32}$/,
- /^ops1\|(status|stop|resume|imagesOff|imagesOn|classOnly|open|(?:allow|halt)-(?:classroom|reading|world|learn|quest|compare|data|korean|form)|close-[a-f0-9]{24})\|\d{13}\|[0-9a-f]{32}$/,
+ /^ops1\|(status|stop|resume|imagesOff|imagesOn|classOnly|open|(?:allow|halt)-(?:classroom|reading|world|learn|quest|compare|data|korean|form|results|neis|planner|evaluation|hitl|detective|mathrpg|typing|story|twenty|jobs)|close-[a-f0-9]{24})\|\d{13}\|[0-9a-f]{32}$/,
  /^v2\|(short|long|image)\|\d{13}\|[0-9a-f]{32}\|(-|cl1\.[a-f0-9]{24}\.[a-f0-9]{24}\.\d{13}\.\d{13}\.[a-f0-9]{64})$/
 ]
 export async function POST(req:Request){
