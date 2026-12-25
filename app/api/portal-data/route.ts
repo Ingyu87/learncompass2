@@ -4,7 +4,7 @@ export const runtime='nodejs'
 export const dynamic='force-dynamic'
 // Upper bounds are service requests, not a promise about the provider invoice.
 // Each ticket reserves a full block. Crashes forfeit unspent units.
-const services:Record<string,number>={evaluation:1600,detective:1400,hitl:1600,twenty:1400,typing:1600,story:900,mathrpg:900}
+const services:Record<string,number>={winter:3500,evaluation:1600,detective:1400,hitl:1600,twenty:1400,typing:1600,story:900,mathrpg:900}
 const reply=(status:number,n=0)=>Response.json({units:n},{status,headers:{'cache-control':'no-store'}})
 const cooldown=new Map<string,number>()
 export async function POST(req:Request) {
