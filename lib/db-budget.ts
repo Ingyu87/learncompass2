@@ -31,3 +31,14 @@ export async function debitDB(db:Firestore,scope:string,r:number,w:number,d:numb
   return ok
  }catch{return false}
 }
+
+export async function dbTotals(db:Firestore){
+ const scopes=Object.keys(limits)
+ const snaps=await db.getAll(...scopes.map(k=>db.collection('_locks').doc('db1-'+k)))
+ return Object.fromEntries(snaps.map((snap,i)=>{
+  const hour=Math.floor(snap.readTime.toMillis()/3600000)
+  const rows=(snap.data()?.buckets||[]).map((b:{values:number[]})=>b.values).filter((v:number[])=>v[0]>hour-26)
+  const [read,write,del,requests]=[1,2,3,4].map(j=>rows.reduce((n:number,v:number[])=>n+v[j],0))
+  return [scopes[i],{read,write,del,requests,requestLimit:limits[scopes[i]][3],limits:limits[scopes[i]].slice(0,3)}]
+ }))
+}
