@@ -161,3 +161,22 @@ main .card-shadow :is(.text-xs,.text-sm){font-size:clamp(14px,.98vw,19px);line-h
 main .card-shadow textarea[rows="8"]{min-height:29dvh}
 }
 @media(max-width:620px){body main.max-w-7xl{padding-block:6px}header.gradient-bg>div{padding:10px}main .card-shadow{padding:13px}}
+
+/* Cover art */
+.brass-compass{position:relative;display:block;overflow:hidden;container-type:size;pointer-events:none}
+.brass-compass::before{content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:100%;width:max(100cqw,150cqh);aspect-ratio:3/2;background:url("/art/diorama.webp") 0.4% 99.6%/202% 202% no-repeat}
+
+header.gradient-bg{background:linear-gradient(115deg,#153a38,#145e51 72%,#1b715b);border-bottom:3px solid #ccab70}
+main .card-shadow:has(.lesson-title){overflow:hidden;--gutter:clamp(14px,1.3vw,28px);padding:var(--gutter)}
+main .card-shadow h2.lesson-title{isolation:isolate;position:relative;align-items:flex-end;color:#fff3ce;line-height:1.4;margin:calc(-1 * var(--gutter)) calc(-1 * var(--gutter)) 14px;min-height:clamp(108px,16dvh,210px);background:#293823;padding:14px var(--gutter);text-shadow:0 2px 4px #0e261f;letter-spacing:-.03em}
+main .lesson-title .brass-compass{position:absolute;inset:0 0 0 8%;z-index:-2}
+main .lesson-title::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(65deg,#132e24 0%,#142c24db 22%,transparent 58%),linear-gradient(90deg,#293823 10%,transparent 36%)}
+main .lesson-title button{color:#173e32;background:#fff7d7;border-radius:8px;padding:5px 9px;font-size:14px;text-shadow:none}
+main .lesson-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 15px;background:#fffaf0;border:1px solid #ead9ad;padding:11px 14px}
+main .lesson-facts>div{min-width:0;margin:0;overflow-wrap:anywhere}
+main .lesson-facts>div:is(:first-child,:last-child,:nth-child(4)){grid-column:1/-1}
+main .lesson-facts>div>span{font-weight:700;color:#6c5330}
+main .lesson-facts>div>p{margin-top:1px}
+main #chat-messages{background:linear-gradient(180deg,#eff8f2,#f5f8f4);border:1px solid #daebe3}
+main .card-shadow{border:1px solid #daebe3;box-shadow:0 3px 0 #dde7e2}
+@media(max-width:1023px){main .card-shadow:has(.lesson-title){--gutter:14px}main .card-shadow h2.lesson-title{min-height:88px;padding:9px 14px}main .lesson-title .brass-compass{left:18%}main .lesson-title::before{background:linear-gradient(90deg,#153e36 18%,#153e36ab 34%,transparent 72%)}}

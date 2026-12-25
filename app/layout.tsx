@@ -2,8 +2,36 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "배움나침반 LearnCompass",
-  description: "안전하고 즐거운 AI 학습을 시작해보세요!",
+  "title": "배움나침반 LearnCompass",
+  "description": "질문하고 내 말로 정리하는 배움",
+  "icons": {
+    "icon": "https://learncompass2.vercel.app/class-icon.png",
+    "apple": "https://learncompass2.vercel.app/class-icon.png"
+  },
+  "openGraph": {
+    "type": "website",
+    "locale": "ko_KR",
+    "title": "배움나침반",
+    "description": "질문하고 내 말로 정리하는 배움",
+    "siteName": "인규AI월드",
+    "url": "https://learncompass2.vercel.app/",
+    "images": [
+      {
+        "url": "https://learncompass2.vercel.app/og.jpg?v=26art",
+        "width": 1200,
+        "height": 630,
+        "alt": "배움나침반"
+      }
+    ]
+  },
+  "twitter": {
+    "card": "summary_large_image",
+    "title": "배움나침반",
+    "description": "질문하고 내 말로 정리하는 배움",
+    "images": [
+      "https://learncompass2.vercel.app/og.jpg?v=26art"
+    ]
+  }
 };
 
 export default function RootLayout({

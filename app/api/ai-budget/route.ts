@@ -43,11 +43,12 @@ export async function POST(req:Request){
     const used=day===d.day?d.spent:0
     if(kind==='init'||kind==='probe')return {day,spent:used}
     const spent=used+charge[kind]
-    if(!Number.isSafeInteger(spent)||spent>ceiling)return false
+    if(!Number.isSafeInteger(spent)||spent>ceiling)return {day,spent:used,refused:true}
     tx.update(ref,{day,spent,seal:sign('ledger|'+day+'|'+spent)})
     return {day,spent}
   },{maxAttempts:5})
-  if(!result){if(dayAt(Number(stamp))===dayAt(Date.now()))exhausted.set(kind,dayAt(Date.now()));return fail(429)}
+  if(!result)return fail(429)
+  if('refused' in result){exhausted.set(kind,result.day);return fail(429)}
   if(charge[kind] && result.spent>=ceiling-599){
     for(const level of ['short','long','image'])if(result.spent+charge[level]>ceiling)exhausted.set(level,result.day)
   }

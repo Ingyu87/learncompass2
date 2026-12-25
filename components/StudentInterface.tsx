@@ -41,8 +41,8 @@ export default function StudentInterface() {
       <div className="lg:col-span-1 order-1 lg:order-1">
         {/* 학습 정보 표시 */}
         <div className="bg-white rounded-xl card-shadow p-4 sm:p-6 mb-4 sm:mb-6">
-          <h2 className="text-lg sm:text-xl font-bold text-gray-800 mb-3 sm:mb-4 flex items-center">
-            <span className="mr-2">📚</span> 학습 정보
+          <h2 className="lesson-title text-lg sm:text-xl font-bold mb-3 sm:mb-4 flex items-center">
+            <span className="brass-compass" aria-hidden="true" />학습 정보
             {learningConfig.studentNumber && <button className="ml-auto text-xs text-teal-800 underline" onClick={()=>{
               if(confirm("이 탭에서 활동을 끝낼까요? 제출한 질문과 글은 선생님이 확인할 수 있어요.")){
                 sessionStorage.removeItem("compass-check");
