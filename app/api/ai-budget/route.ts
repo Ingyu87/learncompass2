@@ -9,14 +9,15 @@ const dayAt=(ms:number)=>new Date(ms+32400000).toISOString().slice(0,10)
 const reply=(status:number,body:object)=>Response.json(body,{status,headers:{'Cache-Control':'private,no-store'}})
 const fail=(n:number,reason='unavailable')=>reply(n,{ok:false,reason})
 const full=new Map<string,string>()
-type Policy={paused:boolean,imagesPaused:boolean,classOnly:boolean,images:number,
+type Policy={halted?:string[],paused:boolean,imagesPaused:boolean,classOnly:boolean,images:number,
   closed:Record<string,number>,usage:Record<string,number>}
 function clean():Policy{return {paused:false,imagesPaused:false,classOnly:false,images:0,closed:{},usage:{}}}
 function pack(p:Policy){return JSON.stringify([p.paused,p.imagesPaused,p.classOnly,p.images,
- Object.entries(p.closed).sort(),Object.entries(p.usage).sort()])}
+ Object.entries(p.closed).sort(),Object.entries(p.usage).sort(),...(p.halted?[p.halted.slice().sort()]:[])])}
 const messages=[
+ /^v3\|(short|long|image)\|\d{13}\|[0-9a-f]{32}\|(-|cl1\.[a-f0-9]{24}\.[a-f0-9]{24}\.\d{13}\.\d{13}\.[a-f0-9]{64})\|(classroom|reading|world|learn|quest|compare|data|korean|form)\|(s|t)$/,
  /^v1\|(short|long|image|probe|init|tooLarge)\|\d{13}\|[0-9a-f]{32}$/,
- /^ops1\|(status|stop|resume|imagesOff|imagesOn|classOnly|open|close-[a-f0-9]{24})\|\d{13}\|[0-9a-f]{32}$/,
+ /^ops1\|(status|stop|resume|imagesOff|imagesOn|classOnly|open|(?:allow|halt)-(?:classroom|reading|world|learn|quest|compare|data|korean|form)|close-[a-f0-9]{24})\|\d{13}\|[0-9a-f]{32}$/,
  /^v2\|(short|long|image)\|\d{13}\|[0-9a-f]{32}\|(-|cl1\.[a-f0-9]{24}\.[a-f0-9]{24}\.\d{13}\.\d{13}\.[a-f0-9]{64})$/
 ]
 export async function POST(req:Request){
@@ -29,7 +30,7 @@ export async function POST(req:Request){
   const raw=await req.text()
   if(!messages.some(r=>r.test(raw)))return fail(400)
   if(!timingSafeEqual(Buffer.from(signature),Buffer.from(sign(raw))))return fail(403)
-  const [version,kind,stamp,,pass]=raw.split('|')
+  const [version,kind,stamp,,pass,service,role]=raw.split('|')
   const ops=version==='ops1',cost=charge[kind]||0
   if(Math.abs(Date.now()-Number(stamp))>20000)return fail(403)
   if(cost&&full.get(kind)===dayAt(Date.now()))return fail(429,'daily')
@@ -52,14 +53,18 @@ export async function POST(req:Request){
    if(stored.day!==day){p.usage={};p.images=0}
    else if(!stored.policy)p.images=Math.min(imageLimit,Math.floor(spent/600)*600)
    for(const k of Object.keys(p.closed))if(p.closed[k]<now-3000000)delete p.closed[k]
+   const halted=new Set(p.halted||[])
    if(ops){
+    if(kind.startsWith('halt-'))halted.add(kind.slice(5))
+    if(kind.startsWith('allow-'))halted.delete(kind.slice(6))
+    p.halted=Array.from(halted)
     if(kind==='stop'||kind==='resume')p.paused=kind==='stop'
     if(kind==='imagesOff'||kind==='imagesOn')p.imagesPaused=kind==='imagesOff'
     if(kind==='open'||kind==='classOnly')p.classOnly=kind==='classOnly'
     if(kind.startsWith('close-'))p.closed[kind.slice(6)]=now
    }else if(cost){
-    if(p.paused||kind==='image'&&p.imagesPaused)return {reason:'paused'}
-    if(version==='v2'&&p.classOnly&&!room)return {reason:'lesson'}
+    if(halted.has(service)||p.paused||kind==='image'&&p.imagesPaused)return {reason:'paused'}
+    if((version==='v2'||role==='s')&&p.classOnly&&!room)return {reason:'lesson'}
     if(room&&(Number(expires)<=now||Number(issued)>now+15000||Number(issued)<=(p.closed[room]||0)))return {reason:'lesson'}
     if(spent+cost>ceiling||kind==='image'&&p.images+cost>imageLimit)return {reason:'daily',day}
     if(room){
@@ -79,7 +84,7 @@ export async function POST(req:Request){
     tx.update(ref,{day,spent,seal:sign('ledger|'+day+'|'+spent),policy:p,
      policySeal:sign('policy|'+day+'|'+spent+'|'+pack(p))})
    }
-   return {day,spent,ceiling,images:p.images,imageLimit,paused:p.paused,imagesPaused:p.imagesPaused,classOnly:p.classOnly}
+   return {day,spent,ceiling,images:p.images,imageLimit,halted:Array.from(halted),paused:p.paused,imagesPaused:p.imagesPaused,classOnly:p.classOnly}
   },{maxAttempts:5})
   if(result.reason){
    if(result.reason==='daily'&&result.day&&cost<=600)full.set(kind,result.day)
