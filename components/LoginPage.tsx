@@ -2,19 +2,18 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { teacherLogin } from "@/hooks/useFirebase";
+import { teacherLogin, clearTeacherToken } from "@/hooks/useFirebase";
 
 export default function LoginPage() {
   const router = useRouter();
   const [selectedRole, setSelectedRole] = useState<"student" | "teacher" | null>(null);
-  const [name, setName] = useState("");
   const [teacherCode, setTeacherCode] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
   const handleLogin = async () => {
-    if (!selectedRole || !name.trim()) {
-      alert("역할과 이름을 모두 입력해주세요.");
+    if (!selectedRole) {
+      alert("학생 또는 교사를 골라 주세요.");
       return;
     }
     setError("");
@@ -36,7 +35,8 @@ export default function LoginPage() {
 
     if (typeof window !== "undefined") {
       sessionStorage.setItem("userRole", selectedRole);
-      sessionStorage.setItem("userName", name);
+      sessionStorage.removeItem("userName");
+      if(selectedRole==="student")clearTeacherToken();
     }
 
     if (selectedRole === "student") {
@@ -93,31 +93,6 @@ export default function LoginPage() {
             </div>
           </div>
 
-          {/* 이름 입력 */}
-          <div>
-            <label
-              htmlFor="name"
-              className="block text-sm font-medium text-gray-700 mb-2"
-            >
-              {selectedRole === "student" ? "학생 이름" : "교사 이름"}
-            </label>
-            <input
-              type="text"
-              id="name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              onKeyPress={(e) => {
-                if (e.key === "Enter") {
-                  handleLogin();
-                }
-              }}
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-              placeholder={
-                selectedRole === "student" ? "이름을 입력하세요" : "교사 이름을 입력하세요"
-              }
-            />
-          </div>
-
           {selectedRole === "teacher" && (
             <div>
               <label htmlFor="teacher-code" className="block text-sm font-medium text-gray-700 mb-2">
@@ -140,9 +115,9 @@ export default function LoginPage() {
           {/* 로그인 버튼 */}
           <button
             onClick={handleLogin}
-            disabled={!selectedRole || !name.trim() || loading}
+            disabled={!selectedRole || loading}
             className={`w-full py-2.5 sm:py-3 rounded-lg font-semibold transition-colors text-sm sm:text-base ${
-              selectedRole && name.trim()
+              selectedRole
                 ? selectedRole === "student"
                   ? "bg-blue-600 text-white hover:bg-blue-700"
                   : "bg-green-600 text-white hover:bg-green-700"

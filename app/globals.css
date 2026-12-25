@@ -180,3 +180,17 @@ main .lesson-facts>div>p{margin-top:1px}
 main #chat-messages{background:linear-gradient(180deg,#eff8f2,#f5f8f4);border:1px solid #daebe3}
 main .card-shadow{border:1px solid #daebe3;box-shadow:0 3px 0 #dde7e2}
 @media(max-width:1023px){main .card-shadow:has(.lesson-title){--gutter:14px}main .card-shadow h2.lesson-title{min-height:88px;padding:9px 14px}main .lesson-title .brass-compass{left:18%}main .lesson-title::before{background:linear-gradient(90deg,#153e36 18%,#153e36ab 34%,transparent 72%)}}
+@media(max-width:850px){
+  main :is(.review-table,.lesson-table),main :is(.review-table,.lesson-table) tbody{display:block;width:100%;min-width:0}
+  main :is(.review-table,.lesson-table) thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  main :is(.review-table,.lesson-table) tbody tr{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;border-top:1px solid #dbe6e1;padding:9px 0}
+  main :is(.review-table,.lesson-table) tbody td{grid-column:1/-1;display:block;max-width:none;min-width:0;white-space:normal;overflow-wrap:anywhere;padding:4px;font-size:14px}
+  main :is(.review-table,.lesson-table) tbody td:nth-child(n+6){grid-column:span 1}
+  main :is(.review-table,.lesson-table) td button{width:100%;min-height:40px;font-size:14px}
+  main .review-table td:nth-child(3){font-weight:bold}
+  main .review-table td:nth-child(4){background:#f0f7f4;padding:8px}
+  main .review-table td:nth-child(4)::before{content:"답변　";color:#24594a;font-weight:bold}
+  main .review-table td:nth-child(5):empty{display:none}
+  main .lesson-table td:nth-child(2){font-weight:700}
+  main .lesson-table td:nth-child(3),main .lesson-table td:nth-child(4){grid-column:span 1}
+}

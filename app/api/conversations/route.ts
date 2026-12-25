@@ -118,13 +118,32 @@ async function pages(db:FirebaseFirestore.Firestore,q:FirebaseFirestore.Query,ma
  }
  return {docs}
 }
-let shared:{until:number,value:{conversations:unknown[]}}|null=null
+// Share only the currently selected lesson across simultaneous classroom requests.
+let shared: {until:number; value:Promise<{conversations:unknown[]}>} | undefined;
 const actions: Record<string, (db: FirebaseFirestore.Firestore, body: any, req: NextRequest) => Promise<unknown>> = {
   async listPublic(db) {
-    if(shared && shared.until>Date.now())return shared.value;
-    const snap = await pages(db,db.collection("conversations").where("type", "==", "knowledge"),100,20);
-    const value={ conversations: snap.docs.filter((d) => d.get("selected") === true).map((d) => serialize(d.id, d.data())) };
-    shared={until:Date.now()+25000,value}; return value;
+    if (shared && shared.until>Date.now()) return shared.value;
+    const value=(async()=>{
+      await allowance(db,2);
+      const snap=await db.collection("conversations").where("selected","==",true).limit(2).get();
+      return {conversations:snap.docs.filter(d=>d.get("type")==="knowledge").map(d=>serialize(d.id,d.data()))};
+    })();
+    shared={until:Date.now()+25000,value};
+    try {return await value;}
+    catch(error){if(shared?.value===value)shared=undefined;throw error;}
+  },
+
+  async checkAnswers(db,body) {
+    const digest=checkDigest(body,clip(body.student_name,3));
+    const ids=Array.from(new Set<string>(Array.isArray(body.ids)?body.ids:[]));
+    if (!ids.length || ids.length>12 || ids.some(id=>typeof id!=="string" || !/^[a-zA-Z0-9_-]{1,80}$/.test(id))) {
+      throw new HttpError(400,"질문을 다시 확인해 주세요.");
+    }
+    await allowance(db,ids.length);
+    const docs=await db.getAll(...ids.map(id=>db.collection("conversations").doc(id)));
+    const conversations=docs.filter(d=>d.exists && d.get("tab_digest")===digest && d.get("type")==="conversation")
+      .map(d=>serialize(d.id,d.data()||{}));
+    return {conversations,checked:ids};
   },
 
   async getMine(db, body) {
@@ -164,8 +183,21 @@ const actions: Record<string, (db: FirebaseFirestore.Firestore, body: any, req: 
     };
     if (type === "essay" && !doc.student_essay) throw new HttpError(400, "글을 입력해주세요.");
     if (type === "conversation" && String(doc.question).length < 3) throw new HttpError(400, "질문을 입력해주세요.");
+    const requestId=clip(body.requestId,40);
+    const lesson=doc.knowledge_reference_id || doc.knowledge_title;
+    const unique=type==="essay" && lesson
+      ? [doc.tab_digest,type,lesson]
+      : /^[a-f0-9-]{36}$/i.test(requestId) ? [doc.tab_digest,type,requestId] : null;
+    const collection=db.collection("conversations");
+    const ref=unique?collection.doc(crypto.createHash("sha256").update(JSON.stringify(unique)).digest("hex")):collection.doc();
     await allowance(db,1,1);
-    const ref = await db.collection("conversations").add(doc);
+    if (type==="essay") {
+      await ref.set(doc);
+    } else {
+      // A retry after an interrupted response must not overwrite a teacher's answer.
+      try { await ref.create(doc); }
+      catch (e:any) { if (e.code!==6 && e.code!=="already-exists") throw e; }
+    }
     const saved = await ref.get();
     return { ok: true, conversation: serialize(ref.id, saved.data() || doc) };
   },
@@ -191,6 +223,7 @@ const actions: Record<string, (db: FirebaseFirestore.Firestore, body: any, req: 
     }
     if ("question" in body && snap.get("type") !== "essay") allowed.question = clip(body.question, 4000);
     if (Object.keys(allowed).length === 0) throw new HttpError(400, "수정할 내용이 없습니다.");
+    if (snap.get("type")==="essay") allowed.timestamp=admin.firestore.FieldValue.serverTimestamp();
     await ref.update(allowed);
     const saved = await ref.get();
     return { ok: true, conversation: serialize(id, saved.data() || {}) };
@@ -214,12 +247,61 @@ const actions: Record<string, (db: FirebaseFirestore.Firestore, body: any, req: 
     return { ok: true, token: signTeacherToken() };
   },
 
-  async teacherList(db, _body, req) {
+  async teacherList(db, body, req) {
     verifyTeacherToken(req);
-    const snap = await pages(db,db.collection("conversations"),999,50);
-    const conversations = snap.docs.map((d) => serialize(d.id, d.data()));
-    conversations.sort((a: any, b: any) => String(b.timestamp || "").localeCompare(String(a.timestamp || "")));
-    return { conversations };
+    const table=db.collection("conversations");
+    // Initial load includes all lesson references. Interval refreshes fetch only newly written work.
+    let q: FirebaseFirestore.Query=table.orderBy("timestamp","desc");
+    const after=Number(body.after);
+    const more=clip(body.older,80);
+    if (more) {
+      if (more.includes("/")) throw new HttpError(400,"이전 기록을 다시 선택해 주세요.");
+      await allowance(db,1);
+      const cursor=await table.doc(more).get();
+      if (!cursor.exists) throw new HttpError(409,"목록을 새로고침한 뒤 다시 선택해 주세요.");
+      q=q.startAfter(cursor);
+    } else if(Number.isFinite(after) && after>0) {
+      q=q.where("timestamp",">",new Date(after));
+    }
+    const incremental=!more && Number.isFinite(after) && after>0;
+    const max=incremental?100:120;
+    const {docs}=await pages(db,q,max,incremental?8:30);
+    const rows=new Map(docs.map(d=>[d.id,serialize(d.id,d.data())]));
+    if (!incremental && !more) {
+      const lessons=await pages(db,table.where("type","==","knowledge"),999,12);
+      for(const d of lessons.docs) rows.set(d.id,serialize(d.id,d.data()));
+    }
+    const conversations=Array.from(rows.values());
+    conversations.sort((a,b)=>String(b.timestamp||"").localeCompare(String(a.timestamp||"")));
+    const newest=docs[0]?.get("timestamp")?.toMillis?.();
+    return { conversations, newest, older:docs.length===max?docs[docs.length-1].id:null };
+  },
+
+  async teacherSelect(db,body,req) {
+    verifyTeacherToken(req);
+    const id=clip(body.id,80);
+    if(!id || id.includes("/") || typeof body.selected!=="boolean") throw new HttpError(400,"자료를 다시 선택해 주세요.");
+    const table=db.collection("conversations");
+    const guard=db.collection("_locks").doc("current-lesson");
+    for (let attempt=0;attempt<2;attempt++) {
+      await allowance(db,10,9);
+      try {
+        await db.runTransaction(async tx=>{
+          await tx.get(guard);
+          const target=await tx.get(table.doc(id));
+          if(target.get("type")!=="knowledge")throw new HttpError(404,"자료를 찾지 못했습니다. 목록을 새로고침해 주세요.");
+          const previous=await tx.get(table.where("selected","==",true).limit(8));
+          if(previous.size>=8)throw new HttpError(409,"선택된 자료를 확인해 주세요.");
+          if(body.selected)for(const row of previous.docs)if(row.id!==id)tx.update(row.ref,{selected:false});
+          tx.update(target.ref,{selected:body.selected});
+          tx.set(guard,{changedAt:admin.firestore.FieldValue.serverTimestamp()});
+        },{maxAttempts:1});
+        shared=undefined;
+        return {ok:true};
+      } catch(error:any) {
+        if(attempt || error.code!==10)throw error;
+      }
+    }
   },
 
   async teacherUpdate(db, body, req) {
@@ -231,8 +313,9 @@ const actions: Record<string, (db: FirebaseFirestore.Firestore, body: any, req: 
     delete updates.action;
     delete updates.updates;
     if (!Object.keys(updates).length) throw new HttpError(400, "수정할 내용이 없습니다.");
-    await allowance(db,1,1); shared=null;
+    await allowance(db,1,1);
     await db.collection("conversations").doc(id).update(updates);
+    if("selected" in updates || "knowledge_content" in updates) shared=undefined;
     const saved = await db.collection("conversations").doc(id).get();
     return { ok: true, conversation: serialize(id, saved.data() || {}) };
   },
@@ -247,8 +330,9 @@ const actions: Record<string, (db: FirebaseFirestore.Firestore, body: any, req: 
     if (data.type !== "knowledge" && STUDENT_CREATE_BLOCK.has("x")) {
       // placeholder to keep set referenced
     }
-    await allowance(db,1,1); shared=null;
+    await allowance(db,1,1);
     const ref = await db.collection("conversations").add(data);
+    if(data.selected)shared=undefined;
     const saved = await ref.get();
     return { ok: true, conversation: serialize(ref.id, saved.data() || data) };
   },
@@ -257,8 +341,9 @@ const actions: Record<string, (db: FirebaseFirestore.Firestore, body: any, req: 
     verifyTeacherToken(req);
     const id = clip(body.id, 80);
     if (!id || id.includes("/")) throw new HttpError(400, "문서 ID가 필요합니다.");
-    await allowance(db,0,0,1); shared=null;
+    await allowance(db,0,0,1);
     await db.collection("conversations").doc(id).delete();
+    shared=undefined;
     return { ok: true };
   },
 };

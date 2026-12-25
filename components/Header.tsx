@@ -1,5 +1,6 @@
 "use client";
 
+import { endSession } from "@/hooks/useFirebase";
 import { useRouter, usePathname } from "next/navigation";
 
 export default function Header() {
@@ -8,8 +9,7 @@ export default function Header() {
 
   const handleLogout = () => {
     if (typeof window !== "undefined") {
-      sessionStorage.removeItem("userRole");
-      sessionStorage.removeItem("userName");
+      endSession();
       router.push("/login");
     }
   };

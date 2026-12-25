@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, useCallback } from "react";
-import { useFirebase } from "@/hooks/useFirebase";
+import type { useFirebase } from "@/hooks/useFirebase";
 import html2canvas from "html2canvas";
 
 interface StudentEssayProps {
@@ -10,6 +10,9 @@ interface StudentEssayProps {
   subject: string;
   learningObjective: string;
   conversations: any[];
+  addConversation: ReturnType<typeof useFirebase>["addConversation"];
+  updateConversation: ReturnType<typeof useFirebase>["updateConversation"];
+  onSubmitting:(busy:boolean)=>void;
   selectedKnowledgeId?: string;
   selectedKnowledgeTitle?: string;
 }
@@ -21,9 +24,11 @@ export default function StudentEssay({
   learningObjective,
   conversations,
   selectedKnowledgeId,
-  selectedKnowledgeTitle,
+  selectedKnowledgeTitle, addConversation,updateConversation,onSubmitting,
 }: StudentEssayProps) {
-  const { addConversation, updateConversation } = useFirebase();
+  const draftKey=studentNumber?"compass-essay:"+JSON.stringify([studentNumber,selectedKnowledgeId||selectedKnowledgeTitle]):"";
+  const [draftStatus,setDraftStatus]=useState("");
+  const submitting=useRef(false);
   const [essay, setEssay] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [mindmapData, setMindmapData] = useState<any>(null);
@@ -65,6 +70,14 @@ export default function StudentEssay({
     if (identity !== activeDraft.current) {
       activeDraft.current=identity;
       dirty.current=false;
+      if(draftKey){
+        const saved=sessionStorage.getItem(draftKey);
+        if(saved!==null){
+          setEssay(saved);
+          dirty.current=true;
+          setDraftStatus("이 탭에 남겨 둔 글을 불러왔어요.");
+        }
+      }
     }
     if (dirty.current) return;
     if (!studentNumber) {
@@ -84,6 +97,7 @@ export default function StudentEssay({
 
     if (existingEssay) {
       setEssay(existingEssay.student_essay || "");
+      setDraftStatus("제출한 글을 고쳐서 다시 낼 수 있어요.");
       setMindmapData(existingEssay.mindmap_data || null);
       setViolationLogs(existingEssay.violation_logs || []);
     } else {
@@ -235,6 +249,14 @@ export default function StudentEssay({
     const newText = e.target.value;
     dirty.current=true;
     setEssay(newText);
+    if (draftKey) {
+      try {
+        sessionStorage.setItem(draftKey,newText);
+        setDraftStatus("작성 중인 글은 이 탭에 보관해요.");
+      } catch {
+        setDraftStatus("임시로 저장할 수 없어요. ‘내 글 저장’으로 파일을 받아 주세요.");
+      }
+    }
     
     // 비속어 감지
     if (checkProfanity(newText)) {
@@ -278,6 +300,7 @@ export default function StudentEssay({
   };
 
   const handleSubmit = async (useAI=true) => {
+    if(submitting.current)return;
     if (!essay.trim()) {
       alert("글을 작성해주세요.");
       return;
@@ -289,6 +312,8 @@ export default function StudentEssay({
     }
 
     if(useAI && !confirm("정리한 글과 학습 목표를 OpenAI에 보내 마인드맵을 만들까요? 이름과 연락처는 먼저 지워 주세요."))return;
+    submitting.current=true;
+    onSubmitting(true);
     setIsSubmitting(true);
 
     try {
@@ -353,11 +378,16 @@ export default function StudentEssay({
         await addConversation(essayData as any);
       }
 
-      alert("글이 제출되었습니다! 선생님이 확인하실 수 있습니다.");
+      dirty.current=false;
+      if(draftKey)sessionStorage.removeItem(draftKey);
+      setDraftStatus("제출했어요. 글을 고쳐서 다시 낼 수 있어요.");
+      alert("글을 제출했어요. 선생님이 확인하실 수 있어요.");
     } catch (error: any) {
       console.error("제출 오류:", error);
       alert(`제출에 실패했습니다: ${error.message}`);
     } finally {
+      submitting.current=false;
+      onSubmitting(false);
       setIsSubmitting(false);
     }
   };
@@ -394,6 +424,7 @@ export default function StudentEssay({
           <textarea
             ref={textareaRef}
             rows={8}
+            maxLength={20000}
             className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm sm:text-base"
             placeholder="챗봇과의 대화를 바탕으로 배운 내용을 직접 작성해주세요. (최소 50자 이상)"
             value={essay}
@@ -437,6 +468,7 @@ export default function StudentEssay({
           </div>
         </div>
 
+        {draftStatus && <p className="text-sm text-teal-900" role="status">{draftStatus}</p>}
         <button onClick={()=>handleSubmit(false)} disabled={isSubmitting || essay.trim().length < 50} className="w-full bg-teal-800 text-white p-3 rounded-lg mb-2 disabled:bg-gray-300">글만 제출하기</button>
         <button
           onClick={()=>handleSubmit(true)}

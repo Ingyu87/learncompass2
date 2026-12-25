@@ -1,15 +1,17 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useFirebase } from "@/hooks/useFirebase";
+import type { useFirebase } from "@/hooks/useFirebase";
 import {
   loadCurriculumData,
   getStandardsBySubjectGradeAndArea,
   type CurriculumStandard,
 } from "@/lib/curriculum";
 
-export default function KnowledgeManagement({ conversations }: { conversations: any[] }) {
-  const { addConversation, deleteConversation, updateConversation } = useFirebase({teacher:true});
+type KnowledgeProps=Pick<ReturnType<typeof useFirebase>,"addConversation"|"deleteConversation"|"conversations"|"selectLesson">;
+
+export default function KnowledgeManagement({conversations,addConversation,deleteConversation,selectLesson}:KnowledgeProps) {
+  const [selecting,setSelecting]=useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [formData, setFormData] = useState({
     title: "",
@@ -22,7 +24,7 @@ export default function KnowledgeManagement({ conversations }: { conversations: 
   const [selectedArea, setSelectedArea] = useState<string>("");
   const [availableAreas, setAvailableAreas] = useState<string[]>([]);
 
-  const knowledgeData = conversations.filter((item: any) => item.type === "knowledge");
+  const knowledgeData: any[] = conversations.filter(item=>item.type==="knowledge");
 
   // 성취기준 데이터 로드 및 필터링
   useEffect(() => {
@@ -152,20 +154,14 @@ export default function KnowledgeManagement({ conversations }: { conversations: 
   };
 
   const handleSelectKnowledge = async (id: string, currentSelected: boolean) => {
+    if(selecting)return;
+    setSelecting(true);
     try {
-      // 다른 지식의 선택 해제
-      const otherKnowledge = knowledgeData.filter((k: any) => k.id !== id && k.selected);
-      for (const k of otherKnowledge) {
-        await updateConversation(k.id || k.__backendId, { selected: false });
-      }
-      
-      // 현재 지식 선택/해제
-      await updateConversation(id, { selected: !currentSelected });
-      alert(!currentSelected ? "지식이 선택되었습니다. 학생 화면에 표시됩니다." : "지식 선택이 해제되었습니다.");
-    } catch (error) {
-      console.error("선택 오류:", error);
-      alert("선택에 실패했습니다.");
-    }
+      await selectLesson(id,!currentSelected);
+      alert(currentSelected?"자료 선택을 해제했습니다.":"수업 자료를 선택했습니다. 학생은 ‘자료 확인’을 눌러 바로 열 수 있어요.");
+    } catch (error:any) {
+      alert(error?.message||"자료를 선택하지 못했습니다. 다시 시도해 주세요.");
+    } finally {setSelecting(false);}
   };
 
   const exportKnowledge = () => {
@@ -324,7 +320,7 @@ export default function KnowledgeManagement({ conversations }: { conversations: 
           </div>
         </div>
         <div className="overflow-x-auto -mx-4 sm:mx-0">
-          <table className="w-full text-xs sm:text-sm min-w-[500px]">
+          <table className="lesson-table w-full text-xs sm:text-sm min-w-[500px]">
             <thead className="bg-gray-50">
               <tr>
                 <th className="px-2 sm:px-4 py-2 sm:py-3 text-left font-medium text-gray-700">
@@ -384,6 +380,7 @@ export default function KnowledgeManagement({ conversations }: { conversations: 
                     </td>
                     <td className="px-2 sm:px-4 py-2 sm:py-3">
                       <button
+                        disabled={selecting}
                         onClick={() =>
                           handleSelectKnowledge(item.id || item.__backendId, item.selected || false)
                         }
@@ -393,7 +390,7 @@ export default function KnowledgeManagement({ conversations }: { conversations: 
                             : "bg-gray-200 text-gray-700 hover:bg-gray-300"
                         }`}
                       >
-                        {item.selected ? "선택" : "선택"}
+                        {item.selected ? "선택 해제" : "수업에 쓰기"}
                       </button>
                     </td>
                     <td className="px-2 sm:px-4 py-2 sm:py-3">

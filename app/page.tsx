@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { clearTeacherToken } from "@/hooks/useFirebase";
 import StudentInterface from "@/components/StudentInterface";
 import TeacherInterface from "@/components/TeacherInterface";
 
@@ -35,7 +36,7 @@ export default function Home() {
           <div className="border-b border-gray-200">
             <nav className="-mb-px flex">
               <button
-                onClick={() => setActiveTab("student")}
+                onClick={() => {clearTeacherToken();setActiveTab("student")}}
                 className={`flex-1 sm:flex-none py-3 sm:py-2 px-3 sm:px-4 border-b-2 font-medium text-sm sm:text-base transition-colors ${
                   activeTab === "student"
                     ? "border-blue-500 text-blue-600"
@@ -45,7 +46,7 @@ export default function Home() {
                 <span className="hidden sm:inline">👦 </span>학생 학습
               </button>
               <button
-                onClick={() => setActiveTab("teacher")}
+                onClick={() => {if(activeTab!=="teacher"){clearTeacherToken();setActiveTab("teacher")}}}
                 className={`flex-1 sm:flex-none py-3 sm:py-2 px-3 sm:px-4 border-b-2 font-medium text-sm sm:text-base transition-colors ${
                   activeTab === "teacher"
                     ? "border-blue-500 text-blue-600"

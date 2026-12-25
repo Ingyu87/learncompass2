@@ -65,7 +65,7 @@ async function api(body: Record<string, unknown>, withTeacher = false) {
     const token = getTeacherToken();
     if (token) headers.Authorization = `Bearer ${token}`;
   }
-  if (["createStudent","getMine","updateStudent"].includes(String(body.action))) {
+  if (["createStudent","getMine","updateStudent","checkAnswers"].includes(String(body.action))) {
     const key = "compass-check";
     const check = sessionStorage.getItem(key) || crypto.randomUUID();
     sessionStorage.setItem(key, check);
@@ -90,106 +90,148 @@ export async function teacherLogin(code: string) {
 type Options = {
   studentName?: string;
   teacher?: boolean;
+  enabled?: boolean;
 };
 
+export function endSession() {
+  if (typeof window==="undefined") return;
+  for (const key of Object.keys(sessionStorage)) {
+    if (key.startsWith("compass-") || [TOKEN_KEY,"userNumber","userName","userRole"].includes(key)) {
+      sessionStorage.removeItem(key);
+    }
+  }
+}
+
+type Changes = { conversations: Conversation[]; newest?: number; older?: string|null };
+
+function mergeRows(initial: Conversation[], changes: Conversation[]) {
+  const rows=new Map(initial.map(c=>[c.id,c]));
+  changes.forEach(c=>rows.set(c.id,c));
+  return Array.from(rows.values()).sort((a,b)=>String(b.timestamp||"").localeCompare(String(a.timestamp||"")));
+}
+
 export function useFirebase(opts: Options = {}) {
-  const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [loading, setLoading] = useState(true);
-  const studentName = opts.studentName || "";
-  const teacher = !!opts.teacher;
+  const [conversations,setConversations]=useState<Conversation[]>([]);
+  const [loading,setLoading]=useState(false);
+  const [error,setError]=useState("");
+  const [older,setOlder]=useState<string|null>(null);
+  const [lastUpdated,setLastUpdated]=useState("");
+  const studentName=opts.studentName||"";
+  const teacher=!!opts.teacher;
+  const enabled=opts.enabled!==false;
+  const epoch=useRef(0);
+  const latest=useRef(0);
+  const pending=useRef<Conversation[]>([]);
+  const next=useRef(0);
+  const inFlight=useRef(false);
+  const lastPoll=useRef(0);
+  const revision=useRef(0);
+  const edits=useRef(0);
 
-  const ticket=useRef(0);
-  const load = useCallback(async () => {
-    const current=++ticket.current;
+  useEffect(()=>{
+    pending.current=conversations.filter(c=>c.student_name===studentName && c.type==="conversation" && c.id && !c.teacher_approved);
+  },[conversations,studentName]);
+
+  const load=useCallback(async (mode:"initial"|"answers"|"poll"|"refresh"|"older"="refresh",cursor?:string)=>{
+    if(!enabled || inFlight.current || edits.current)return;
+    if(teacher && !getTeacherToken())return;
+    const ticket=epoch.current;
+    const version=revision.current;
+    const valid=()=>ticket===epoch.current && version===revision.current;
+    inFlight.current=true;
+    setLoading(true);
+    lastPoll.current=Date.now();
     try {
-      if (teacher && getTeacherToken()) {
-        const data = await api({ action: "teacherList" }, true);
-        if(current!==ticket.current)return;
-        setConversations((data.conversations || []) as Conversation[]);
-        return;
-      }
-      const pub = await api({ action: "listPublic" });
-      let mine: Conversation[] = [];
-      if (studentName) {
-        const data = await api({ action: "getMine", student_name: studentName });
-        mine = (data.conversations || []) as Conversation[];
-      }
-      if(current!==ticket.current)return;
-      setConversations([...(pub.conversations || []), ...mine] as Conversation[]);
-    } catch (error) {
-      console.error("대화 불러오기 실패:", error);
-    } finally {
-      setLoading(false);
-    }
-  }, [studentName, teacher]);
-
-  useEffect(() => {
-    if (typeof window === "undefined") {
-      setLoading(false);
-      return;
-    }
-    setConversations(previous => previous.filter(c=>c.type==="knowledge" && c.selected));
-    load();
-    const timer = setInterval(() => {
-      if(document.visibilityState!=="visible"||!navigator.onLine)return;
-      if(teacher){void load();return;}
-      const current=ticket.current;
-      void api({action:"listPublic"}).then(pub=>{
-        if(current===ticket.current)setConversations(old=>[...(pub.conversations || []),...old.filter(c=>c.type!=="knowledge")]);
-      }).catch(()=>{});
-    }, teacher?120000:90000);
-    return () => clearInterval(timer);
-  }, [load,teacher]);
-
-  const addConversation = async (conversation: Omit<Conversation, "id">) => {
-    try {
-      if (teacher && getTeacherToken()) {
-        await api({ action: "teacherCreate", data: conversation }, true);
+      if(teacher) {
+        const incremental=mode==="poll" && !!latest.current;
+        const result:Changes=await api({action:"teacherList",...(incremental?{after:latest.current}:{}),...(cursor?{older:cursor}:{})},true);
+        if(!valid())return;
+        if(!cursor && result.newest)latest.current=Math.max(latest.current,result.newest);
+        if(!incremental || result.older)setOlder(result.older||null);
+        setConversations(old=>mergeRows(incremental||cursor?old:[],result.conversations));
       } else {
-        await api({ action: "createStudent", ...conversation });
-      }
-      await load();
-    } catch (error) {
-      console.error("대화 저장 실패:", error);
-      throw error;
-    }
-  };
-
-  const updateConversation = async (id: string, updates: Partial<Conversation>) => {
-    try {
-      if (teacher && getTeacherToken()) {
-        await api({ action: "teacherUpdate", id, updates }, true);
-      } else {
-        await api({
-          action: "updateStudent",
-          id,
-          student_name: updates.student_name || studentName,
-          ...updates,
+        const reading=mode!=="answers";
+        const history=studentName && (mode==="initial" || mode==="refresh");
+        const waiting=pending.current;
+        const start=next.current%Math.max(1,waiting.length);
+        const ids=waiting.slice(start).concat(waiting.slice(0,start)).slice(0,12).map(c=>c.id);
+        const [pub,mine]=await Promise.all([
+          reading?api({action:"listPublic"}):null,
+          history?api({action:"getMine",student_name:studentName}):
+            (studentName && ids.length)?api({action:"checkAnswers",student_name:studentName,ids}):null
+        ]);
+        if(!valid())return;
+        if(mine?.checked)next.current=start+ids.length;
+        setConversations(old=>{
+          const lessons=pub?pub.conversations:old.filter(c=>c.type==="knowledge");
+          const previous=history?[]:old.filter(c=>c.type!=="knowledge" && !mine?.checked?.includes(c.id));
+          return [...lessons,...mergeRows(previous,mine?.conversations||[])];
         });
       }
-      await load();
-    } catch (error) {
-      console.error("대화 업데이트 실패:", error);
-      throw error;
+      if(valid()){
+        setError("");
+        setLastUpdated(new Date().toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit",second:"2-digit"}));
+      }
+    } catch (e:any) {
+      if(valid())setError(e?.message||"자료를 불러오지 못했어요. 잠시 후 다시 확인해 주세요.");
+    } finally {
+      if(ticket===epoch.current){inFlight.current=false;setLoading(false);}
     }
-  };
+  },[enabled,studentName,teacher]);
 
-  const deleteConversation = async (id: string) => {
+  useEffect(()=>{
+    ++epoch.current;
+    inFlight.current=false;
+    latest.current=0;
+    pending.current=[];
+    next.current=0;
+    setOlder(null);
+    setError("");
+    setConversations(old=>teacher?[]:old.filter(c=>c.type==="knowledge" && c.selected));
+    if(!enabled)return;
+    void load("initial");
+    const visible=()=>document.visibilityState==="visible" && navigator.onLine;
+    const poll=()=>{if(visible())void load("poll")};
+    const resume=()=>{if(Date.now()-lastPoll.current>=15000)poll()};
+    const interval=setInterval(poll,teacher?120000:90000);
+    const answers=studentName && !teacher?setInterval(()=>{
+      if(visible() && pending.current.length && Date.now()-lastPoll.current>=12000)void load("answers");
+    },20000):undefined;
+    document.addEventListener("visibilitychange",resume);
+    window.addEventListener("online",resume);
+    return ()=>{
+      ++epoch.current;
+      clearInterval(interval);
+      clearInterval(answers);
+      document.removeEventListener("visibilitychange",resume);
+      window.removeEventListener("online",resume);
+    };
+  },[enabled,load,teacher,studentName]);
+
+  async function mutate(payload:Record<string,unknown>) {
+    const ticket=epoch.current;
+    edits.current++;
+    revision.current++;
     try {
-      await api({ action: "teacherDelete", id }, true);
-      await load();
-    } catch (error) {
-      console.error("대화 삭제 실패:", error);
-      throw error;
-    }
-  };
+      const result=await api(payload,teacher);
+      if(ticket!==epoch.current)return;
+      if(result.conversation)setConversations(old=>mergeRows(old,[result.conversation]));
+      if(payload.action==="teacherDelete")setConversations(old=>old.filter(c=>c.id!==payload.id));
+      if(payload.action==="teacherSelect")setConversations(old=>old.map(c=>
+        c.type==="knowledge" && (payload.selected || c.id===payload.id)?{...c,selected:c.id===payload.id && !!payload.selected}:c));
+      return result.conversation as Conversation|undefined;
+    } finally { edits.current--;revision.current++; }
+  }
 
+  const addConversation=(conversation:Omit<Conversation,"id">&{requestId?:string})=>
+    mutate(teacher?{action:"teacherCreate",data:conversation}:{action:"createStudent",...conversation});
+  const updateConversation=(id:string,updates:Partial<Conversation>)=>
+    mutate(teacher?{action:"teacherUpdate",id,updates}:{action:"updateStudent",id,student_name:studentName,...updates});
+  const deleteConversation=async(id:string)=>{await mutate({action:"teacherDelete",id})};
+  const selectLesson=async(id:string,selected:boolean)=>{await mutate({action:"teacherSelect",id,selected})};
   return {
-    conversations,
-    loading,
-    addConversation,
-    updateConversation,
-    deleteConversation,
-    reload: load,
+    conversations,loading,error,lastUpdated,addConversation,updateConversation,deleteConversation,selectLesson,
+    reload:()=>load("refresh"),confirmAnswers:()=>load("answers"),hasOlder:!!older,
+    loadOlder:()=>older?load("older",older):Promise.resolve(),
   };
 }

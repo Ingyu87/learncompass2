@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 
 interface LearningConfig {
   studentNumber: string;
@@ -11,9 +11,11 @@ interface LearningConfig {
 
 interface ChatInterfaceProps {
   learningConfig: LearningConfig;
-  onConversationCreate: (conversation: any) => Promise<void>;
+  onConversationCreate: (conversation: any) => Promise<unknown>;
+  knowledgeId?: string;
+  onRefresh?: () => void;
+  refreshing?: boolean;
   conversations?: any[]; // 승인된 대화 확인용 (실시간 업데이트)
-  knowledgeContent?: string; // RAG: 교사가 업로드한 지식 내용
   knowledgeTitle?: string; // 선택된 지식 제목
 }
 
@@ -26,17 +28,40 @@ export default function ChatInterface({
   learningConfig,
   onConversationCreate,
   conversations = [],
-  knowledgeContent = "", // RAG: 지식 내용
+  knowledgeId = "", onRefresh, refreshing,
   knowledgeTitle = "", // 선택된 지식 제목
 }: ChatInterfaceProps) {
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      sender: "ai",
-      content:
-        "안녕하세요! 저는 여러분의 학습을 도와주는 AI 선생님이에요. 먼저 학습 설정을 완료해주세요!",
-    },
-  ]);
-  const [question, setQuestion] = useState("");
+  const draftKey=learningConfig.studentNumber && "compass-question:"+JSON.stringify([learningConfig.studentNumber,knowledgeId]);
+  const [question,setQuestion]=useState("");
+  const request=useRef({text:"",id:""});
+  useEffect(()=>{
+    if(!draftKey)return;
+    try{
+      const draft=JSON.parse(sessionStorage.getItem(draftKey)||"null");
+      if(draft?.text){setQuestion(draft.text);request.current=draft;}
+    } catch {}
+  },[draftKey]);
+  function changeQuestion(text:string) {
+    setQuestion(text);
+    if(!draftKey)return;
+    request.current={text,id:crypto.randomUUID()};
+    if(text.trim())sessionStorage.setItem(draftKey,JSON.stringify(request.current));
+    else sessionStorage.removeItem(draftKey);
+  }
+  const messages=useMemo(()=>{
+    const result:Message[]=[{sender:"ai",content:learningConfig.studentNumber?
+      "수업 자료를 읽고 궁금한 점을 물어보세요. 선생님이 확인한 뒤 답변을 받을 수 있어요.":
+      "학생 번호를 입력하고 활동을 시작하세요."}];
+    conversations.filter(c=>
+      (c.type==="conversation"||!c.type) && c.student_name===learningConfig.studentNumber &&
+      (c.knowledge_reference_id?c.knowledge_reference_id===knowledgeId:
+       knowledgeTitle?c.knowledge_title===knowledgeTitle && c.grade===learningConfig.grade && c.subject===learningConfig.subject:!c.knowledge_title)
+    ).reverse().forEach(c=>{
+      result.push({sender:"user",content:c.question});
+      result.push({sender:"ai",content:c.teacher_approved && c.ai_response?c.ai_response:"선생님의 확인을 기다리고 있어요."});
+    });
+    return result;
+  },[conversations,learningConfig,knowledgeId,knowledgeTitle]);
   const [isLoading, setIsLoading] = useState(false);
   const [safetyWarning, setSafetyWarning] = useState("");
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -53,43 +78,6 @@ export default function ChatInterface({
   }, [messages]);
 
   // 승인된 대화 확인 및 응답 표시
-  useEffect(() => {
-    if (!learningConfig.studentNumber) return;
-
-    const myConversations = conversations.filter(
-      (c: any) => 
-        (c.type === "conversation" || !c.type) && 
-        c.student_name === learningConfig.studentNumber &&
-        c.teacher_approved === true &&
-        c.ai_response &&
-        c.ai_response.trim() !== ""
-    );
-
-    // 승인된 대화가 있으면 메시지 업데이트
-    myConversations.forEach((conv: any) => {
-      // 이미 표시된 메시지인지 확인
-      const questionExists = messages.some(
-        (msg) => msg.sender === "user" && msg.content === conv.question
-      );
-      const responseExists = messages.some(
-        (msg) => msg.sender === "ai" && msg.content === conv.ai_response
-      );
-
-      if (questionExists && !responseExists) {
-        // 대기 메시지 제거하고 실제 응답 추가
-        setMessages((prev) => {
-          const filtered = prev.filter(
-            (msg) => !msg.content.includes("승인 전입니다")
-          );
-          return [
-            ...filtered,
-            { sender: "ai", content: conv.ai_response },
-          ];
-        });
-      }
-    });
-  }, [conversations, learningConfig.studentNumber, messages]);
-
   const checkSafety = (question: string, learningObjective: string) => {
     // 비속어 및 부적절한 키워드 체크
     const inappropriateKeywords = [
@@ -150,17 +138,7 @@ export default function ChatInterface({
     setSafetyWarning("");
 
     // 사용자 메시지 추가
-    const userMessage: Message = { sender: "user", content: question };
-    setMessages((prev) => [...prev, userMessage]);
-    setQuestion("");
-
-    // 승인 대기 메시지 추가
-    const waitingMessage: Message = { 
-      sender: "ai", 
-      content: "승인 전입니다. 대기해주세요. 선생님의 승인 후 답변을 드리겠습니다." 
-    };
-    setMessages((prev) => [...prev, waitingMessage]);
-
+    const sent=question;
     try {
       // Firebase에 저장 (승인 대기 상태)
       await onConversationCreate({
@@ -169,29 +147,18 @@ export default function ChatInterface({
         grade: learningConfig.grade,
         subject: learningConfig.subject,
         learning_objective: learningConfig.learningObjective,
-        question: userMessage.content,
+        question: sent,
+        requestId: request.current.id || crypto.randomUUID(),
+        knowledge_reference_id: knowledgeId,
         ai_response: "", // 승인 전에는 빈 응답
         safety_status: safetyCheck.reason,
         teacher_approved: false,
         knowledge_title: knowledgeTitle || "", // 선택된 지식 제목 저장
         timestamp: new Date().toISOString(),
       });
+      changeQuestion("");
     } catch (error: any) {
-      console.error("오류 발생:", error);
-      const errorMessage = error?.message || "오류가 발생했습니다. 다시 시도해주세요.";
-      setSafetyWarning(errorMessage);
-      
-      // 대기 메시지 제거
-      setMessages((prev) => 
-        prev.filter((msg) => !msg.content.includes("승인 전입니다"))
-      );
-      
-      // 에러 메시지를 AI 메시지로도 표시
-      const errorAiMessage: Message = {
-        sender: "ai",
-        content: `죄송해요, ${errorMessage} 다시 시도해주세요!`,
-      };
-      setMessages((prev) => [...prev, errorAiMessage]);
+      setSafetyWarning(error?.message || "질문을 보내지 못했어요. 다시 보내 주세요.");
     } finally {
       setIsLoading(false);
     }
@@ -208,13 +175,16 @@ export default function ChatInterface({
       <div className="p-3 sm:p-4 border-b border-gray-200">
         <h2 className="text-lg sm:text-xl font-bold text-gray-800 flex items-center">
           <span className="mr-2">🤖</span> AI 학습 도우미
+          {onRefresh && messages.some(m=>m.sender==="ai" && m.content==="선생님의 확인을 기다리고 있어요.") &&
+            <button type="button" onClick={onRefresh} disabled={refreshing}
+              className="ml-auto rounded-lg px-3 py-2 text-sm bg-teal-50 text-teal-900">{refreshing?"확인 중…":"답변 확인"}</button>}
         </h2>
         <div id="current-objective" className="text-xs sm:text-sm text-gray-600 mt-1 line-clamp-2">
           {currentObjective}
         </div>
       </div>
       <div
-        id="chat-messages"
+        id="chat-messages" role="log" aria-label="질문과 답변"
         className="flex-1 p-3 sm:p-4 overflow-y-auto space-y-3 sm:space-y-4"
       >
         {messages.map((msg, idx) => (
@@ -250,8 +220,10 @@ export default function ChatInterface({
             className="flex-1 px-3 py-2 text-sm sm:text-base border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
             placeholder="궁금한 것을 물어보세요..."
             value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            onKeyPress={(e) => {
+            maxLength={4000}
+            onChange={(e) => changeQuestion(e.target.value)}
+            onKeyDown={(e) => {
+              if(e.nativeEvent.isComposing)return;
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 handleSubmit();

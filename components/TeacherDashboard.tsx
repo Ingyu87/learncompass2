@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo, useEffect } from "react";
-import { Conversation, useFirebase } from "@/hooks/useFirebase";
+import type { Conversation } from "@/hooks/useFirebase";
 import WordCloud, { extractWords } from "@/components/WordCloud";
 
 interface TeacherDashboardProps {
@@ -38,15 +38,26 @@ export default function TeacherDashboard({
     }
     return 0;
   };
+  const [approving,setApproving]=useState<string[]>([]);
   const handleApprovalToggle = async (id: string, currentStatus: boolean) => {
+    if(approving.includes(id))return;
+    setApproving(prev=>[...prev,id]);
+    try {
     const conversation = conversations.find((c: any) => c.id === id || c.__backendId === id);
     
     if (!currentStatus && conversation) {
       // RAG: 선택된 지식 내용 찾기
-      const knowledgeData = conversations.filter((item: any) => item.type === "knowledge");
-      const selectedKnowledge = knowledgeData.find((k: any) => k.selected === true);
-      const knowledgeContent = selectedKnowledge?.knowledge_content || "";
-      
+      const candidates=conversations.filter(c=>c.type==="knowledge" && (
+        conversation.knowledge_reference_id?c.id===conversation.knowledge_reference_id:
+        !!conversation.knowledge_title && c.knowledge_title===conversation.knowledge_title &&
+        c.grade===conversation.grade && c.subject===conversation.subject
+      ));
+      if ((conversation.knowledge_reference_id || conversation.knowledge_title) && candidates.length!==1) {
+        alert("질문을 쓸 때 사용한 자료를 확인할 수 없습니다. 자료 제목과 수업 기록을 확인해 주세요.");
+        return;
+      }
+      const knowledgeContent=candidates[0]?.knowledge_content||"";
+
       // 승인 시 AI 응답 생성
       try {
         const response = await fetch("/api/assistant", {
@@ -84,6 +95,9 @@ export default function TeacherDashboard({
       // 승인 해제
       await onApprovalToggle(id, { teacher_approved: false });
     }
+    } catch(error:any) {
+      alert(error?.message||"승인 상태를 바꾸지 못했습니다. 다시 시도해 주세요.");
+    } finally {setApproving(prev=>prev.filter(v=>v!==id));}
   };
 
   // 학생별 자료 내보내기
@@ -260,6 +274,7 @@ export default function TeacherDashboard({
         return false;
       }
 
+      if(item.knowledge_reference_id)return item.knowledge_reference_id===selectedKnowledge;
       // 지식 제목이 정확히 일치하는 경우
       if (item.knowledge_title === knowledgeTitle) {
         return true;
@@ -458,7 +473,7 @@ export default function TeacherDashboard({
 
             {activeTab === "questions" && (
               <div className="overflow-x-auto -mx-3 sm:mx-0">
-                <table className="w-full text-xs sm:text-sm min-w-[600px]">
+                <table className="review-table w-full text-xs sm:text-sm min-w-[600px]">
                   <thead className="bg-gray-50">
                     <tr>
                       <th className="px-2 sm:px-4 py-2 sm:py-3 text-left font-medium text-gray-700">시간</th>
@@ -488,8 +503,8 @@ export default function TeacherDashboard({
                         return (
                           <tr key={item.id} className="hover:bg-gray-50">
                             <td className="px-2 sm:px-4 py-2 sm:py-3 text-gray-600 whitespace-nowrap text-[10px] sm:text-sm">{timestamp}</td>
-                            <td className="px-2 sm:px-4 py-2 sm:py-3 whitespace-nowrap">{item.subject}</td>
-                            <td className="px-2 sm:px-4 py-2 sm:py-3 max-w-[100px] sm:max-w-xs truncate" title={item.question}>
+                            <td className="px-2 sm:px-4 py-2 sm:py-3 whitespace-nowrap">{item.subject}{item.knowledge_title && <span className="block text-xs text-teal-900 whitespace-normal">{item.knowledge_title}</span>}</td>
+                            <td className="px-2 sm:px-4 py-2 sm:py-3 min-w-[130px] max-w-xs whitespace-normal break-words" title={item.question}>
                               {item.question}
                             </td>
                             <td className="px-2 sm:px-4 py-2 sm:py-3 max-w-[100px] sm:max-w-xs truncate" title={item.ai_response}>
@@ -512,6 +527,7 @@ export default function TeacherDashboard({
                             </td>
                             <td className="px-2 sm:px-4 py-2 sm:py-3">
                               <button
+                                disabled={approving.includes(item.id)}
                                 onClick={() =>
                                   item.id && handleApprovalToggle(item.id, item.teacher_approved)
                                 }
@@ -521,7 +537,7 @@ export default function TeacherDashboard({
                                     : "bg-gray-200 text-gray-700"
                                 } hover:opacity-80`}
                               >
-                                {item.teacher_approved ? "승인" : "승인"}
+                                {approving.includes(item.id)?"처리 중…":item.teacher_approved?"승인 취소":"승인"}
                               </button>
                             </td>
                             <td className="px-2 sm:px-4 py-2 sm:py-3">
