@@ -130,9 +130,16 @@ export function useFirebase(opts: Options = {}) {
     }
     setConversations(previous => previous.filter(c=>c.type==="knowledge" && c.selected));
     load();
-    const timer = setInterval(load, 8000);
+    const timer = setInterval(() => {
+      if(document.visibilityState!=="visible"||!navigator.onLine)return;
+      if(teacher){void load();return;}
+      const current=ticket.current;
+      void api({action:"listPublic"}).then(pub=>{
+        if(current===ticket.current)setConversations(old=>[...(pub.conversations || []),...old.filter(c=>c.type!=="knowledge")]);
+      }).catch(()=>{});
+    }, teacher?120000:90000);
     return () => clearInterval(timer);
-  }, [load]);
+  }, [load,teacher]);
 
   const addConversation = async (conversation: Omit<Conversation, "id">) => {
     try {

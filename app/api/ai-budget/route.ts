@@ -7,6 +7,7 @@ export const dynamic='force-dynamic'
 // Neither classroom content nor user identifiers are accepted or logged here.
 const charge:Record<string,number>={short:60,long:180,image:600,tooLarge:6001}
 const ceiling=6000
+const exhausted=new Map<string,string>()
 function dayAt(ms:number){return new Date(ms+9*3600000).toISOString().slice(0,10)}
 const fail=(status:number)=>Response.json({ok:false},{status,headers:{'Cache-Control':'private,no-store'}})
 export async function POST(req:Request){
@@ -21,6 +22,7 @@ export async function POST(req:Request){
   if(!timingSafeEqual(Buffer.from(signature),Buffer.from(sign(raw))))return fail(403)
   const [,kind,stamp]=raw.split('|')
   if(Math.abs(Date.now()-Number(stamp))>20000)return fail(403)
+  if(exhausted.get(kind)===dayAt(Date.now()))return fail(429)
   if(!admin.apps.length)admin.initializeApp({credential:admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON||''))})
   const db=admin.firestore()
   const ref=db.collection('_locks').doc('classroom-paid-usage-v1')
@@ -45,7 +47,10 @@ export async function POST(req:Request){
     tx.update(ref,{day,spent,seal:sign('ledger|'+day+'|'+spent)})
     return {day,spent}
   },{maxAttempts:5})
-  if(!result)return fail(429)
+  if(!result){if(dayAt(Number(stamp))===dayAt(Date.now()))exhausted.set(kind,dayAt(Date.now()));return fail(429)}
+  if(charge[kind] && result.spent>=ceiling-599){
+    for(const level of ['short','long','image'])if(result.spent+charge[level]>ceiling)exhausted.set(level,result.day)
+  }
   return Response.json({receipt:sign('ok|'+raw),...(['probe','init'].includes(kind)?result:{})},{headers:{'Cache-Control':'private,no-store'}})
  }catch{return fail(503)}
 }

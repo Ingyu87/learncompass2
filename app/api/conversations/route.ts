@@ -1,3 +1,4 @@
+import {debitDB} from '@/lib/db-budget'
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "node:crypto";
 import admin from "firebase-admin";
@@ -101,17 +102,36 @@ function checkDigest(body: any, num: string) {
   return crypto.createHash("sha256").update(check+"|"+num).digest("hex");
 }
 
+
+async function allowance(db:FirebaseFirestore.Firestore,r:number,w=0,d=0){
+ if(!await debitDB(db,'learn',r,w,d))throw new HttpError(429,'지금은 자료를 더 불러오거나 저장할 수 없어요. 작성한 글을 기기에 보관해 주세요.')
+}
+async function pages(db:FirebaseFirestore.Firestore,q:FirebaseFirestore.Query,maximum:number,step:number){
+ const docs:FirebaseFirestore.QueryDocumentSnapshot[]=[]
+ while(docs.length<maximum){
+  const n=Math.min(maximum-docs.length,step)
+  await allowance(db,n)
+  const page=await q.limit(n).get()
+  docs.push(...page.docs)
+  if(page.size<n)break
+  q=q.startAfter(page.docs[page.size-1])
+ }
+ return {docs}
+}
+let shared:{until:number,value:{conversations:unknown[]}}|null=null
 const actions: Record<string, (db: FirebaseFirestore.Firestore, body: any, req: NextRequest) => Promise<unknown>> = {
   async listPublic(db) {
-    const snap = await db.collection("conversations").where("type", "==", "knowledge").limit(100).get();
-    return { conversations: snap.docs.filter((d) => d.get("selected") === true).map((d) => serialize(d.id, d.data())) };
+    if(shared && shared.until>Date.now())return shared.value;
+    const snap = await pages(db,db.collection("conversations").where("type", "==", "knowledge"),100,20);
+    const value={ conversations: snap.docs.filter((d) => d.get("selected") === true).map((d) => serialize(d.id, d.data())) };
+    shared={until:Date.now()+25000,value}; return value;
   },
 
   async getMine(db, body) {
     const studentName = clip(body.student_name ?? body.studentName, 50);
     if (!studentName) throw new HttpError(400, "학생 번호를 입력해주세요.");
     const digest=checkDigest(body,studentName);
-    const snap = await db.collection("conversations").where("tab_digest", "==", digest).limit(200).get();
+    const snap = await pages(db,db.collection("conversations").where("tab_digest", "==", digest),200,12);
     const conversations = snap.docs
       .map((d) => serialize(d.id, d.data()))
       .filter((c) => c.type !== "knowledge");
@@ -144,6 +164,7 @@ const actions: Record<string, (db: FirebaseFirestore.Firestore, body: any, req: 
     };
     if (type === "essay" && !doc.student_essay) throw new HttpError(400, "글을 입력해주세요.");
     if (type === "conversation" && String(doc.question).length < 3) throw new HttpError(400, "질문을 입력해주세요.");
+    await allowance(db,1,1);
     const ref = await db.collection("conversations").add(doc);
     const saved = await ref.get();
     return { ok: true, conversation: serialize(ref.id, saved.data() || doc) };
@@ -152,7 +173,8 @@ const actions: Record<string, (db: FirebaseFirestore.Firestore, body: any, req: 
   async updateStudent(db, body) {
     const id = clip(body.id, 80);
     const student_name = clip(body.student_name, 50);
-    if (!id || !student_name) throw new HttpError(400, "학생 정보와 문서가 필요합니다.");
+    if (!id || id.includes("/") || !student_name) throw new HttpError(400, "학생 정보와 문서가 필요합니다.");
+    await allowance(db,2,1);
     const ref = db.collection("conversations").doc(id);
     const snap = await ref.get();
     if (!snap.exists) throw new HttpError(404, "문서를 찾을 수 없습니다.");
@@ -176,6 +198,7 @@ const actions: Record<string, (db: FirebaseFirestore.Firestore, body: any, req: 
 
   async teacherLogin(db, body) {
     const code = String(body.code || body.password || "");
+    await allowance(db,1,1,1);
     const { lockRef, lock, now, lockedUntil } = await checkTeacherLock(db);
     const expected = teacherSecret();
     const a = Buffer.from(code);
@@ -193,7 +216,7 @@ const actions: Record<string, (db: FirebaseFirestore.Firestore, body: any, req: 
 
   async teacherList(db, _body, req) {
     verifyTeacherToken(req);
-    const snap = await db.collection("conversations").limit(999).get();
+    const snap = await pages(db,db.collection("conversations"),999,50);
     const conversations = snap.docs.map((d) => serialize(d.id, d.data()));
     conversations.sort((a: any, b: any) => String(b.timestamp || "").localeCompare(String(a.timestamp || "")));
     return { conversations };
@@ -202,12 +225,13 @@ const actions: Record<string, (db: FirebaseFirestore.Firestore, body: any, req: 
   async teacherUpdate(db, body, req) {
     verifyTeacherToken(req);
     const id = clip(body.id, 80);
-    if (!id) throw new HttpError(400, "문서 ID가 필요합니다.");
+    if (!id || id.includes("/")) throw new HttpError(400, "문서 ID가 필요합니다.");
     const updates = { ...(body.updates || body) };
     delete updates.id;
     delete updates.action;
     delete updates.updates;
     if (!Object.keys(updates).length) throw new HttpError(400, "수정할 내용이 없습니다.");
+    await allowance(db,1,1); shared=null;
     await db.collection("conversations").doc(id).update(updates);
     const saved = await db.collection("conversations").doc(id).get();
     return { ok: true, conversation: serialize(id, saved.data() || {}) };
@@ -223,6 +247,7 @@ const actions: Record<string, (db: FirebaseFirestore.Firestore, body: any, req: 
     if (data.type !== "knowledge" && STUDENT_CREATE_BLOCK.has("x")) {
       // placeholder to keep set referenced
     }
+    await allowance(db,1,1); shared=null;
     const ref = await db.collection("conversations").add(data);
     const saved = await ref.get();
     return { ok: true, conversation: serialize(ref.id, saved.data() || data) };
@@ -231,7 +256,8 @@ const actions: Record<string, (db: FirebaseFirestore.Firestore, body: any, req: 
   async teacherDelete(db, body, req) {
     verifyTeacherToken(req);
     const id = clip(body.id, 80);
-    if (!id) throw new HttpError(400, "문서 ID가 필요합니다.");
+    if (!id || id.includes("/")) throw new HttpError(400, "문서 ID가 필요합니다.");
+    await allowance(db,0,0,1); shared=null;
     await db.collection("conversations").doc(id).delete();
     return { ok: true };
   },
@@ -240,7 +266,8 @@ const actions: Record<string, (db: FirebaseFirestore.Firestore, body: any, req: 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const fn = actions[body?.action];
+    if (!body || typeof body.action!=='string' || !Object.prototype.hasOwnProperty.call(actions,body.action)||Buffer.byteLength(JSON.stringify(body))>140000)throw new HttpError(400,"요청 내용을 확인하세요.");
+    const fn = actions[body.action];
     if (!fn) throw new HttpError(400, "알 수 없는 요청입니다.");
     const db = getAdmin().firestore();
     const result = await fn(db, body, request);
