@@ -13,6 +13,8 @@ const controls=Object.keys(controlLimits) as Control[]
 const held=limits.world.map((_,i)=>controls.reduce((n,k)=>n+controlLimits[k]*controlCosts[k][i],0))
 type Entry=[number,Control,string]
 const blocked=new Map<string,number>()
+const minuteLimit:Record<string,number>={world:240,reserve:180,learn:240}
+const pauseUntil=new Map<string,number>()
 export async function debitDB(db:Firestore,scope:string,r:number,w:number,d:number,
  control?:Control,ticket=''):Promise<boolean>{
  const key=process.env.CLASSROOM_BUDGET_SECRET?.trim()
@@ -22,7 +24,7 @@ export async function debitDB(db:Firestore,scope:string,r:number,w:number,d:numb
  if(control!==undefined&&(scope!=='world'||!controls.includes(control)||!/^[0-9a-f]{24}$/.test(ticket)||
     charge.some((x,i)=>x!==controlCosts[control][i])))return false
  const tag=[scope,r,w,d].join(':')
- if(!control&&(blocked.get(tag)||0)>Date.now())return false
+ if(!control&&Math.max(blocked.get(tag)||0,pauseUntil.get(scope)||0)>Date.now())return false
  const sign=(data:number[][])=>createHmac('sha256',key).update('db1:'+scope+JSON.stringify(data)).digest('hex')
  const signControl=(data:number[][],list:Entry[])=>createHmac('sha256',key)
    .update('db2:'+scope+JSON.stringify([data,list])).digest('hex')
@@ -30,7 +32,15 @@ export async function debitDB(db:Firestore,scope:string,r:number,w:number,d:numb
  try{
   const ok=await db.runTransaction(async tx=>{
    const snap=await tx.get(ref)
-   const hour=Math.floor(snap.readTime.toMillis()/3600000)
+   const minute=Math.floor(snap.readTime.toMillis()/60000)
+   const hour=Math.floor(minute/60)
+   const burst=snap.exists?snap.get('burst'):undefined
+   if(!Number.isSafeInteger(minute)||minute<0)return false
+   if(burst!==undefined&&(!burst||!Number.isSafeInteger(burst.minute)||burst.minute>minute||
+      !Number.isSafeInteger(burst.count)||burst.count<0||burst.count>minuteLimit[scope]))return false
+   const count=burst?.minute===minute?burst.count:0
+   // Reserved operations still debit the signed rolling ledger and retain their own caps.
+   if(!control&&count>=minuteLimit[scope])return 'burst'
    const old:number[][]=snap.exists?snap.get('buckets')?.map((x:any)=>x.values):[]
    if(!Array.isArray(old)||old.length>26||snap.exists&&snap.get('seal')!==sign(old))return false
    if(old.some(row=>row.length!==5||row[0]>hour||!row.every(x=>Number.isSafeInteger(x)&&x>=0)))return false
@@ -59,10 +69,11 @@ export async function debitDB(db:Firestore,scope:string,r:number,w:number,d:numb
    let cur=buckets.find(v=>v[0]===hour)
    if(!cur){cur=[hour,0,0,0,0];buckets.push(cur)}
    for(let i=0;i<4;i++)cur[i+1]+=charge[i]
-   tx.set(ref,{buckets:buckets.map(values=>({values})),seal:sign(buckets),
+   tx.set(ref,{burst:{minute,count:control?count:count+1},buckets:buckets.map(values=>({values})),seal:sign(buckets),
      ...(used.length?{control:used.map(values=>({values})),controlSeal:signControl(buckets,used)}:{})})
    return true
   },{maxAttempts:3})
+  if(ok==='burst'){pauseUntil.set(scope,Date.now()+15000);return false}
   if(!ok&&!control&&blocked.size<128)blocked.set(tag,Date.now()+300000)
   return ok
  }catch{return false}
